@@ -38,3 +38,31 @@ jobs:
       - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+      - name: Verify published HTTP endpoints
+        env:
+          PAGES_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          (async () => {
+            const base = process.env.PAGES_URL;
+            assert.equal(base, 'https://jp9m2ckgry-web.github.io/questoria-public/');
+            for (let attempt = 0; attempt < 12; attempt++) {
+              try {
+                const responses = await Promise.all(['', 'release-check.json', 'mirror-info.json'].map(p => fetch(base + p, {cache: 'no-store'})));
+                responses.forEach(r => assert.equal(r.status, 200));
+                const html = await responses[0].text(), release = await responses[1].json(), mirror = await responses[2].json();
+                assert(html.includes('unlock.js'));
+                assert.equal(release.githubPagesMirror, 1);
+                assert.equal(release.phase, '8-10I');
+                console.log('PASS published HTTP: index, release-check and mirror-info; version ' + release.version);
+                console.log('Public URL: ' + base);
+                return;
+              } catch (error) {
+                if (attempt === 11) throw error;
+                await new Promise(resolve => setTimeout(resolve, 5000));
+              }
+            }
+          })().catch(error => {console.error(error); process.exitCode = 1});
+          NODE
